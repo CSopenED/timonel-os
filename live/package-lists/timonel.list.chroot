@@ -1,0 +1,39 @@
+# --- Base live ---
+live-boot
+live-config
+live-config-systemd
+systemd-sysv
+sudo
+locales
+keyboard-configuration
+console-setup
+ca-certificates
+curl
+network-manager
+
+# --- Entorno gráfico ligero ---
+xserver-xorg
+xinit
+x11-xserver-utils
+openbox
+fonts-inter
+fonts-dejavu
+spice-vdagent
+
+# --- Escritorio IA ---
+python3
+chromium
+chromium-l10n
+
+# --- Aplicaciones ---
+firefox-esr
+firefox-esr-l10n-es-es
+libreoffice-writer
+libreoffice-calc
+libreoffice-gtk3
+libreoffice-l10n-es
+pcmanfm
+lxterminal
+mousepad
+ristretto
+mupdf

@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+# Regla de Openbox: el escritorio IA va sin bordes, maximizado y por debajo
+# de las demás ventanas, así las apps (Firefox, LibreOffice…) se abren encima.
+RC=/etc/xdg/openbox/rc.xml
+if [ -f "$RC" ] && ! grep -q TimonelDesktop "$RC"; then
+  sed -i 's#</applications>#  <application class="TimonelDesktop">\n    <decor>no</decor>\n    <maximized>yes</maximized>\n    <layer>below</layer>\n    <skip_taskbar>yes</skip_taskbar>\n    <focus>yes</focus>\n  </application>\n</applications>#' "$RC"
+fi
+chmod 755 /usr/local/bin/timonel-session /usr/local/bin/timonel-instalar-ollama
+chmod 755 /opt/timonel/timonel-desktop/server.py
+# Nombre del sistema
+echo "timonel" > /etc/hostname

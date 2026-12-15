@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="timonel-token" content="__TIMONEL_TOKEN__">
+<title>Timonel OS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="menubar">
+  <div class="menubar-left">
+    <span class="brand">Timonel</span>
+    <span class="muted" id="model-label">Sin proveedor</span>
+  </div>
+  <div class="menubar-right">
+    <span id="net-status" class="pill">Comprobando red…</span>
+    <button id="theme-toggle" class="pill-btn" type="button" aria-pressed="true">Modo claro</button>
+    <span id="clock"></span>
+  </div>
+</header>
+
+<div class="desktop">
+  <aside class="col-left">
+    <h2>Tus IAs</h2>
+    <div id="provider-grid" class="provider-grid" role="list"></div>
+
+    <form id="connect-card" class="card" hidden>
+      <div class="card-head">
+        <strong id="connect-title">Conectar</strong>
+        <button type="button" id="connect-close" class="icon-btn" aria-label="Cerrar">×</button>
+      </div>
+      <div id="key-block">
+        <label for="key-input">Pega tu API key</label>
+        <input id="key-input" type="password" autocomplete="off" placeholder="sk-…">
+      </div>
+      <label for="model-input">Modelo</label>
+      <input id="model-input" type="text" autocomplete="off">
+      <div class="row">
+        <button type="submit" class="primary">Guardar y conectar</button>
+        <button type="button" id="disconnect-btn" class="ghost">Desconectar</button>
+      </div>
+      <p class="hint" id="connect-hint">La clave se guarda solo en este equipo, con permisos privados.</p>
+    </form>
+
+    <section class="card">
+      <h3>Sistema</h3>
+      <div class="meter-label"><span>CPU</span><span id="cpu-val">–</span></div>
+      <div class="meter"><div id="cpu-bar"></div></div>
+      <div class="meter-label"><span>RAM</span><span id="ram-val">–</span></div>
+      <div class="meter"><div id="ram-bar"></div></div>
+    </section>
+
+    <section class="card">
+      <h3>Modelos locales (Ollama)</h3>
+      <ul id="ollama-list" class="plain-list"><li class="muted">Comprobando…</li></ul>
+    </section>
+  </aside>
+
+  <main class="chat-window">
+    <div class="window-bar">
+      <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      <label for="provider-select" class="sr-only">Proveedor</label>
+      <select id="provider-select"></select>
+      <div class="segmented" role="group" aria-label="Modo de conexión">
+        <button type="button" id="mode-online" class="active" aria-pressed="true">Online</button>
+        <button type="button" id="mode-offline" aria-pressed="false">Offline</button>
+      </div>
+    </div>
+    <div id="messages" class="messages" aria-live="polite">
+      <div class="empty">
+        <h1>Hola. ¿Qué hacemos hoy?</h1>
+        <p>Conecta una IA a la izquierda con tu API key, o usa un modelo local sin conexión.</p>
+      </div>
+    </div>
+    <form id="chat-form" class="composer">
+      <label for="prompt" class="sr-only">Escribe a la IA</label>
+      <textarea id="prompt" rows="1" placeholder="Escribe aquí… (Enter envía, Mayús+Enter nueva línea)"></textarea>
+      <button type="submit" class="primary" id="send-btn">Enviar</button>
+    </form>
+  </main>
+
+  <aside class="col-right">
+    <h2>Atajos</h2>
+    <button class="tile" data-template="Traduce al inglés este texto:&#10;&#10;">Traducir</button>
+    <button class="tile" data-template="Resume en 5 puntos claros este texto:&#10;&#10;">Resumir</button>
+    <button class="tile" data-template="Escríbeme un correo formal y breve sobre: ">Escribir correo</button>
+    <button class="tile" data-template="Explícame paso a paso qué hace este código:&#10;&#10;">Explicar código</button>
+    <button class="tile" data-template="Dame el comando de Linux (Debian) para: ">Comando Linux</button>
+    <button class="tile" id="new-chat" type="button">Nuevo chat</button>
+  </aside>
+</div>
+
+<nav class="dock" aria-label="Dock">
+  <button data-app="assistant" class="active">Asistente</button>
+  <button data-app="files">Archivos</button>
+  <button data-app="browser">Navegador</button>
+  <button data-app="office">Office</button>
+  <button data-app="terminal">Terminal</button>
+  <button data-app="poweroff" class="danger">Apagar</button>
+</nav>
+
+<script src="app.js"></script>
+</body>
+</html>

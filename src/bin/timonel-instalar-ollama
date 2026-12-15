@@ -1,0 +1,11 @@
+#!/bin/sh
+# Instala Ollama (modelos de IA sin conexión) y descarga un modelo pequeño.
+set -e
+echo "Esto descargará e instalará Ollama desde https://ollama.com (unos 1-2 GB)."
+printf "¿Continuar? [s/N] "; read r
+case "$r" in s|S|si|sí) ;; *) echo "Cancelado."; exit 0;; esac
+curl -fsSL https://ollama.com/install.sh | sh
+echo
+printf "¿Descargar el modelo llama3.2:3b (2 GB, va bien con 8 GB de RAM)? [s/N] "; read r
+case "$r" in s|S|si|sí) ollama pull llama3.2:3b ;; esac
+echo "Listo. Vuelve al escritorio: Ollama aparecerá como activo."
