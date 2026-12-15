@@ -33,12 +33,23 @@ timonel-os/
     └── hooks/live/             # scripts que se ejecutan al construir
 ```
 
-## Construir la ISO
+## Construir la ISO con GitHub (sin Debian en tu equipo)
+
+El repositorio trae `.github/workflows/build-iso.yml`. GitHub construye la ISO en sus servidores:
+
+- **Manual:** pestaña **Actions** → *Construir ISO* → **Run workflow**. Al terminar (30-60 min),
+  la ISO aparece abajo en *Artifacts* como `timonel-os-iso` (zip para descargar, dura 14 días).
+- **Release:** crea una etiqueta y súbela; la ISO queda publicada en **Releases**:
+  ```bash
+  git tag v0.1 && git push origin v0.1
+  ```
+
+## Construir la ISO en local
 
 Necesitas un **Debian 13** (vale una máquina virtual con ~20 GB libres y conexión a internet).
 
 ```bash
-git clone https://github.com/<tu-usuario>/timonel-os.git
+git clone https://github.com/csopened/timonel-os.git
 cd timonel-os
 sudo ./build.sh                  # versión ligera
 # sudo WITH_OLLAMA=1 ./build.sh  # con Ollama incluido (ISO más grande)
