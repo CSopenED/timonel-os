@@ -8,7 +8,7 @@
 # Resultado: dist/timonel-os-<versión>-amd64.iso
 set -euo pipefail
 
-VERSION="0.1"
+VERSION="0.4"
 DIST="trixie"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 WORK="$ROOT/build"

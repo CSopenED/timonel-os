@@ -17,6 +17,6 @@ while true; do
   chromium --app="http://127.0.0.1:$PORT/" --class=TimonelDesktop \
     --user-data-dir="$HOME/.config/timonel/chromium" \
     --no-first-run --no-default-browser-check --disable-translate \
-    --start-maximized --password-store=basic >/dev/null 2>&1
+    --start-maximized --password-store=basic --disable-gpu >/dev/null 2>&1
   sleep 1
 done

@@ -36,3 +36,26 @@ fi
 chmod 755 /usr/local/bin/timonel-session /usr/local/bin/timonel-instalar-ollama
 chmod 755 /opt/timonel/timonel-desktop/server.py
 echo "timonel" > /etc/hostname
+
+# --- Instalador (Calamares): marca Timonel OS ---
+for BASE in /etc/calamares /usr/share/calamares; do
+  if [ -d "$BASE/branding/debian" ] && [ ! -d "$BASE/branding/timonel" ]; then
+    cp -r "$BASE/branding/debian" "$BASE/branding/timonel"
+    DESC="$BASE/branding/timonel/branding.desc"
+    if [ -f "$DESC" ]; then
+      sed -i \
+        -e 's/^componentName:.*/componentName:  timonel/' \
+        -e 's/^\( *productName: *\).*/\1Timonel OS/' \
+        -e 's/^\( *shortProductName: *\).*/\1Timonel/' \
+        -e 's/^\( *versionedName: *\).*/\1Timonel OS 0.3/' \
+        -e 's/^\( *shortVersionedName: *\).*/\1Timonel 0.3/' \
+        -e 's/^\( *bootloaderEntryName: *\).*/\1Timonel/' \
+        -e 's/^\( *productUrl: *\).*/\1https:\/\/github.com\/csopened\/timonel-os/' \
+        -e 's/^\( *supportUrl: *\).*/\1https:\/\/github.com\/csopened\/timonel-os\/issues/' \
+        -e 's/^\( *knownIssuesUrl: *\).*/\1https:\/\/github.com\/csopened\/timonel-os\/issues/' \
+        -e 's/^\( *releaseNotesUrl: *\).*/\1https:\/\/github.com\/csopened\/timonel-os/' \
+        "$DESC"
+    fi
+  fi
+done
+[ -f /etc/calamares/settings.conf ] && sed -i 's/^branding:.*/branding: timonel/' /etc/calamares/settings.conf || true

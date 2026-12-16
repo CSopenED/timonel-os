@@ -25,7 +25,19 @@ xserver-xorg-legacy
 openbox
 fonts-inter
 fonts-dejavu
+fonts-jetbrains-mono
 spice-vdagent
+
+# --- Instalador al disco (Calamares) ---
+calamares
+calamares-settings-debian
+grub-pc-bin
+grub-efi-amd64-bin
+grub2-common
+efibootmgr
+dosfstools
+rsync
+squashfs-tools
 
 # --- Escritorio IA ---
 python3

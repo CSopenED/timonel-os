@@ -102,7 +102,7 @@ def _post(url, body, headers, timeout=120):
         raise RuntimeError(f"No se pudo conectar: {e.reason}")
 
 
-def chat(provider, model, messages):
+def chat(provider, model, messages, system=""):
     keys = load_keys()
     key = keys.get(provider)
     if PROVIDERS[provider]["needs_key"] and not key:
@@ -111,27 +111,34 @@ def chat(provider, model, messages):
             if m.get("role") in ("user", "assistant")]
 
     if provider == "anthropic":
-        r = _post("https://api.anthropic.com/v1/messages",
-                  {"model": model, "max_tokens": 4096, "messages": msgs},
+        body = {"model": model, "max_tokens": 4096, "messages": msgs}
+        if system:
+            body["system"] = system
+        r = _post("https://api.anthropic.com/v1/messages", body,
                   {"x-api-key": key, "anthropic-version": "2023-06-01"})
         return "".join(b.get("text", "") for b in r.get("content", []))
+
+    sys_msgs = [{"role": "system", "content": system}] if system else []
 
     if provider in ("openai", "mistral"):
         url = {"openai": "https://api.openai.com/v1/chat/completions",
                "mistral": "https://api.mistral.ai/v1/chat/completions"}[provider]
-        r = _post(url, {"model": model, "messages": msgs}, {"Authorization": f"Bearer {key}"})
+        r = _post(url, {"model": model, "messages": sys_msgs + msgs}, {"Authorization": f"Bearer {key}"})
         return r["choices"][0]["message"]["content"]
 
     if provider == "gemini":
         contents = [{"role": "model" if m["role"] == "assistant" else "user",
                      "parts": [{"text": m["content"]}]} for m in msgs]
+        body = {"contents": contents}
+        if system:
+            body["systemInstruction"] = {"parts": [{"text": system}]}
         r = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                  {"contents": contents}, {"x-goog-api-key": key})
+                  body, {"x-goog-api-key": key})
         parts = r.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         return "".join(p.get("text", "") for p in parts)
 
     if provider == "ollama":
-        r = _post(f"{OLLAMA_URL}/api/chat", {"model": model, "messages": msgs, "stream": False}, {},
+        r = _post(f"{OLLAMA_URL}/api/chat", {"model": model, "messages": sys_msgs + msgs, "stream": False}, {},
                   timeout=600)
         return r.get("message", {}).get("content", "")
 
@@ -184,6 +191,256 @@ def online():
         return True
     except Exception:
         return False
+
+
+
+# ---------- acciones de la IA en el sistema ----------
+#
+# Niveles de permiso (los elige el usuario en el escritorio):
+#   0 Solo chat        -> la IA no puede hacer nada en el sistema
+#   1 Lectura          -> leer archivos, listar carpetas, ver el sistema
+#   2 Actuar           -> además abrir apps, escribir archivos y ejecutar comandos como tu usuario
+#   3 Administrador    -> además comandos con sudo (control total)
+# Niveles 1-2: toda acción que cambia algo necesita que el usuario pulse "Aprobar".
+# Nivel 3 (control total): se confirma UNA vez al empezar la sesión y desde ahí la IA
+# actúa sola, salvo comandos catastróficos (borrar /, formatear discos…), que siempre preguntan.
+# Todo se apunta en ~/.config/timonel/acciones.log
+
+LEVELS = {0: "Solo chat", 1: "Lectura", 2: "Actuar con permiso", 3: "Administrador (control total)"}
+ACTIONS = {
+    # tipo: (nivel mínimo, cambia algo)
+    "info_sistema": (1, False),
+    "listar": (1, False),
+    "leer_archivo": (1, False),
+    "abrir_app": (2, True),
+    "escribir_archivo": (2, True),
+    "comando": (2, True),
+    "comando_admin": (3, True),
+}
+LOG_FILE = CONF_DIR / "acciones.log"
+MAX_OUT = 8000
+
+
+SESSION = {"full_confirmed": False, "welcome_shown": False}   # el control total se confirma en cada arranque
+
+DANGER = [r"\brm\s+(-[a-zA-Z]*\s+)*(/|/\*|~|~/|\$HOME)\s*($|;|&)", r"\bmkfs", r"\bdd\b.*\bof=/dev/",
+          r"\bwipefs\b", r"\b(fdisk|parted|sfdisk)\b", r":\(\)\s*\{", r">\s*/dev/sd", r"\bchmod\s+-R\s+\S+\s+/\s*$",
+          r"\bpasswd\b", r"\buserdel\b", r"\bshutdown\b|\bpoweroff\b|\breboot\b"]
+
+
+def stored_level():
+    return int(load_settings().get("permission_level", 0))
+
+
+def get_level():
+    lvl = stored_level()
+    if lvl == 3 and not SESSION["full_confirmed"]:
+        return 2
+    return lvl
+
+
+def is_dangerous(action):
+    import re
+    text = " ".join(str(action.get(k, "")) for k in ("comando", "ruta"))
+    return any(re.search(p, text) for p in DANGER)
+
+
+def log_action(entry):
+    _ensure_conf()
+    entry = {"fecha": time.strftime("%Y-%m-%d %H:%M:%S"), **entry}
+    fd = os.open(LOG_FILE, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def read_log(n=100):
+    try:
+        lines = LOG_FILE.read_text("utf-8").splitlines()[-n:]
+        return [json.loads(l) for l in lines]
+    except FileNotFoundError:
+        return []
+
+
+def _path(p):
+    return Path(os.path.expanduser(str(p or "~"))).resolve()
+
+
+def _cut(text):
+    text = text or ""
+    return text if len(text) <= MAX_OUT else text[:MAX_OUT] + "\n…(salida recortada)"
+
+
+def _run(cmd, stdin=None, timeout=120):
+    r = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout,
+                       cwd=str(Path.home()))
+    out = (r.stdout or "") + (("\n[stderr]\n" + r.stderr) if r.stderr.strip() else "")
+    return f"(código de salida {r.returncode})\n" + _cut(out.strip())
+
+
+def run_action(action, approved, password=None):
+    tipo = action.get("tipo")
+    if tipo not in ACTIONS:
+        raise RuntimeError(f"Acción desconocida: {tipo}")
+    need, changes = ACTIONS[tipo]
+    level = get_level()
+    if level < need:
+        raise RuntimeError(f"Tu nivel de permiso ({LEVELS[level]}) no permite '{tipo}'. "
+                           f"Hace falta: {LEVELS[need]}.")
+    if changes and not approved and level < 3:
+        raise RuntimeError("Esta acción necesita tu aprobación.")
+
+    if tipo == "info_sistema":
+        info = system_info()
+        disk = shutil.disk_usage(str(Path.home()))
+        result = (f"RAM: {info['ram']}\nCPU: {info['cpu']}%\n"
+                  f"Disco (home): {disk.used // 2**30} de {disk.total // 2**30} GB usados\n"
+                  f"Usuario: {os.environ.get('USER', '?')}\nCarpeta personal: {Path.home()}")
+    elif tipo == "listar":
+        p = _path(action.get("ruta"))
+        items = sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))[:300]
+        result = "\n".join(("[carpeta] " if i.is_dir() else "") + i.name for i in items) or "(vacía)"
+    elif tipo == "leer_archivo":
+        p = _path(action.get("ruta"))
+        if p.stat().st_size > 1_000_000:
+            raise RuntimeError("El archivo pasa de 1 MB; no lo leo entero.")
+        result = _cut(p.read_text("utf-8", errors="replace"))
+    elif tipo == "abrir_app":
+        app = action.get("app", "")
+        cmd = APPS.get(app) or (["xdg-open", str(_path(action.get("ruta")))] if app == "abrir" else None)
+        if not cmd or app in ("poweroff", "reboot"):
+            raise RuntimeError("Aplicación no permitida.")
+        subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        result = f"Abierto: {' '.join(cmd)}"
+    elif tipo == "escribir_archivo":
+        p = _path(action.get("ruta"))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(str(action.get("contenido", "")), "utf-8")
+        result = f"Guardado {p} ({p.stat().st_size} bytes)"
+    elif tipo == "comando":
+        result = _run(["bash", "-lc", str(action.get("comando", ""))])
+    elif tipo == "comando_admin":
+        cmd = str(action.get("comando", ""))
+        if password:
+            result = _run(["sudo", "-S", "-p", "", "bash", "-lc", cmd], stdin=password + "\n")
+        else:
+            result = _run(["sudo", "-n", "bash", "-lc", cmd])
+            if "a password is required" in result or "se necesita una contraseña" in result:
+                raise RuntimeError("sudo pide contraseña: escríbela en la tarjeta de aprobación.")
+    return result
+
+
+def system_prompt(level):
+    base = ("Eres el asistente de Timonel OS, un sistema Linux basado en Debian 13. "
+            "Responde en español, claro y directo.")
+    if level == 0:
+        return base + (" No puedes ejecutar nada en el sistema: si hace falta un comando, "
+                       "escríbelo para que el usuario lo copie.")
+    allowed = [t for t, (n, _) in ACTIONS.items() if n <= level]
+    return base + f"""
+
+Puedes actuar en el ordenador del usuario. Nivel de permiso actual: {LEVELS[level]}.
+Acciones permitidas: {", ".join(allowed)}.
+Para pedir una acción, escribe UN solo bloque así, al final de tu mensaje:
+
+```timonel-accion
+{{"tipo": "comando", "comando": "ls -la ~/Descargas", "motivo": "ver qué hay en Descargas"}}
+```
+
+Formatos:
+- {{"tipo":"info_sistema"}}
+- {{"tipo":"listar","ruta":"~/Documentos"}}
+- {{"tipo":"leer_archivo","ruta":"~/notas.txt"}}
+- {{"tipo":"abrir_app","app":"browser|files|terminal|office"}} o {{"tipo":"abrir_app","app":"abrir","ruta":"~/foto.png"}}
+- {{"tipo":"escribir_archivo","ruta":"~/nota.txt","contenido":"..."}}
+- {{"tipo":"comando","comando":"..."}}  (como el usuario, sin sudo)
+- {{"tipo":"comando_admin","comando":"apt install -y htop"}}  (con sudo; solo en nivel Administrador)
+
+Reglas:
+- Una sola acción por mensaje. Explica antes, en una frase, qué vas a hacer y por qué (campo "motivo").
+- El usuario verá la acción y decidirá si la aprueba. Después recibirás el resultado en un mensaje
+  que empieza por [Resultado de la acción]; úsalo para seguir o para responder.
+- Nunca borres archivos, formatees discos ni cambies contraseñas sin que el usuario lo haya pedido
+  expresamente. Prefiere comandos no destructivos y no interactivos (usa -y cuando toque).
+- Si no hace falta ninguna acción, responde normal sin bloque."""
+
+
+
+# ---------- ajustes del sistema ----------
+
+TIMONEL_VERSION = "0.4"
+UI_DEFAULTS = {"theme": "timonel-oscuro", "accent": None, "font_size": 15}
+TERMINAL_TOOLS = {
+    "network": ["lxterminal", "--title=Red", "-e", "nmtui"],
+    "update": ["lxterminal", "--title=Actualizar", "-e",
+               "bash -c 'sudo apt update && sudo apt full-upgrade; echo; read -p \"Pulsa Enter para cerrar\"'"],
+    "installer": ["sudo", "-E", "calamares"],
+    "ollama": ["lxterminal", "--title=Ollama", "-e", "bash -c 'timonel-instalar-ollama; read -p \"Pulsa Enter\"'"],
+}
+KEYBOARDS = {"es": "Español (España)", "latam": "Español (Latinoamérica)", "us": "Inglés (EE. UU.)",
+             "gb": "Inglés (Reino Unido)", "fr": "Francés", "de": "Alemán", "it": "Italiano", "pt": "Portugués"}
+TIMEZONES = ["Atlantic/Canary", "Europe/Madrid", "Europe/London", "America/Bahia", "America/Sao_Paulo",
+             "America/Mexico_City", "America/Bogota", "America/Argentina/Buenos_Aires", "America/New_York",
+             "UTC"]
+
+
+def _out(cmd, timeout=10):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception:
+        return ""
+
+
+def ui_settings():
+    return {**UI_DEFAULTS, **load_settings().get("ui", {})}
+
+
+def sysinfo():
+    osr = {}
+    try:
+        for line in Path("/etc/os-release").read_text().splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                osr[k] = v.strip('"')
+    except Exception:
+        pass
+    disk = shutil.disk_usage("/")
+    info = system_info()
+    return {"timonel": TIMONEL_VERSION, "base": osr.get("PRETTY_NAME", "?"),
+            "kernel": _out(["uname", "-r"]), "host": _out(["hostname"]),
+            "cpu": next((l.split(":", 1)[1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines()
+                         if l.startswith("model name")), "?") if Path("/proc/cpuinfo").exists() else "?",
+            "cores": os.cpu_count(), "ram": info["ram"],
+            "disk": {"used_gb": round(disk.used / 2**30, 1), "total_gb": round(disk.total / 2**30, 1)},
+            "user": __import__("getpass").getuser(), "uptime": _out(["uptime", "-p"]),
+            "live": Path("/run/live/medium").exists(), "welcome_shown": SESSION["welcome_shown"]}
+
+
+def display_info():
+    raw = _out(["xrandr", "--query"])
+    outputs, cur = [], None
+    for line in raw.splitlines():
+        if " connected" in line:
+            cur = {"name": line.split()[0], "modes": [], "current": None}
+            outputs.append(cur)
+        elif cur and line.startswith("   "):
+            parts = line.split()
+            mode = parts[0]
+            if mode not in cur["modes"]:
+                cur["modes"].append(mode)
+            if "*" in line:
+                cur["current"] = mode
+    return outputs
+
+
+def net_info():
+    return {"online": online(),
+            "connections": _out(["nmcli", "-t", "-f", "NAME,TYPE,DEVICE", "connection", "show", "--active"]).splitlines(),
+            "ip": _out(["hostname", "-I"])}
+
+
+def timezone_info():
+    tz = _out(["timedatectl", "show", "-p", "Timezone", "--value"]) or time.tzname[0]
+    return {"current": tz, "options": TIMEZONES}
 
 
 # ---------- HTTP ----------
@@ -240,6 +497,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, system_info())
             if path == "/api/online":
                 return self._send(200, {"online": online()})
+            if path == "/api/permission":
+                lvl = get_level()
+                return self._send(200, {"level": lvl, "name": LEVELS[lvl], "levels": LEVELS,
+                                        "needs_session_confirm": stored_level() == 3 and not SESSION["full_confirmed"]})
+            if path == "/api/actions-log":
+                return self._send(200, read_log())
+            if path == "/api/settings":
+                return self._send(200, {"ui": ui_settings(), "keyboard": load_settings().get("keyboard", "es"),
+                                        "keyboards": KEYBOARDS, "timezone": timezone_info()})
+            if path == "/api/sysinfo":
+                return self._send(200, sysinfo())
+            if path == "/api/display":
+                return self._send(200, display_info())
+            if path == "/api/net":
+                return self._send(200, net_info())
             if path == "/api/ollama":
                 return self._send(200, ollama_models())
             return self._send(404, {"error": "no existe"})
@@ -282,8 +554,96 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "Proveedor no válido"})
                 model = body.get("model") or load_settings()["models"].get(pid, PROVIDERS[pid]["model"])
                 t0 = time.time()
-                text = chat(pid, model, body.get("messages", []))
+                text = chat(pid, model, body.get("messages", []), system_prompt(get_level()))
                 return self._send(200, {"text": text, "model": model, "secs": round(time.time() - t0, 1)})
+            if path == "/api/permission":
+                lvl = int(body.get("level", 0))
+                if lvl not in LEVELS:
+                    return self._send(400, {"error": "Nivel no válido"})
+                if lvl == 3 and body.get("confirm") != "CONTROL TOTAL":
+                    return self._send(400, {"error": "Para el control total hay que confirmarlo expresamente."})
+                st = load_settings()
+                st["permission_level"] = lvl
+                _write_private(SETTINGS_FILE, st)
+                SESSION["full_confirmed"] = (lvl == 3)
+                log_action({"evento": "nivel_permiso", "nivel": LEVELS[lvl]})
+                return self._send(200, {"ok": True, "level": lvl, "name": LEVELS[lvl]})
+            if path == "/api/action":
+                action = body.get("action") or {}
+                level = get_level()
+                changes = ACTIONS.get(action.get("tipo"), (0, True))[1]
+                approved = body.get("approved") is True or level == 3 or not changes
+                if level == 3 and is_dangerous(action) and body.get("approved") is not True:
+                    return self._send(200, {"ok": False, "needs_confirm": True,
+                                            "result": "Acción peligrosa: necesita tu confirmación."})
+                if not approved:
+                    log_action({"evento": "rechazada", "accion": action})
+                    return self._send(200, {"ok": False, "result": "El usuario ha rechazado la acción."})
+                try:
+                    result = run_action(action, approved, body.get("password") or None)
+                    log_action({"evento": "ejecutada", "accion": action, "resultado": result[:500]})
+                    return self._send(200, {"ok": True, "result": result})
+                except subprocess.TimeoutExpired:
+                    log_action({"evento": "error", "accion": action, "error": "tiempo agotado"})
+                    return self._send(200, {"ok": False, "result": "La acción tardó demasiado y se detuvo."})
+                except Exception as e:  # noqa: BLE001
+                    log_action({"evento": "error", "accion": action, "error": str(e)})
+                    return self._send(200, {"ok": False, "result": f"Error: {e}"})
+            if path == "/api/welcome-shown":
+                SESSION["welcome_shown"] = True
+                return self._send(200, {"ok": True})
+            if path == "/api/settings/ui":
+                st = load_settings()
+                ui = {**UI_DEFAULTS, **st.get("ui", {})}
+                for k in ("theme", "accent", "font_size"):
+                    if k in body:
+                        ui[k] = body[k]
+                st["ui"] = ui
+                _write_private(SETTINGS_FILE, st)
+                return self._send(200, {"ok": True, "ui": ui})
+            if path == "/api/display":
+                out, mode = str(body.get("output", "")), str(body.get("mode", ""))
+                if out not in [o["name"] for o in display_info()]:
+                    return self._send(400, {"error": "Pantalla no válida"})
+                r = subprocess.run(["xrandr", "--output", out, "--mode", mode], capture_output=True, text=True)
+                return self._send(200 if r.returncode == 0 else 400,
+                                  {"ok": r.returncode == 0, "error": r.stderr.strip()})
+            if path == "/api/keyboard":
+                lay = body.get("layout")
+                if lay not in KEYBOARDS:
+                    return self._send(400, {"error": "Distribución no válida"})
+                subprocess.run(["setxkbmap", lay], capture_output=True)
+                st = load_settings(); st["keyboard"] = lay; _write_private(SETTINGS_FILE, st)
+                autostart = Path.home() / ".config/openbox/autostart"
+                if autostart.exists():
+                    txt = autostart.read_text()
+                    import re
+                    autostart.write_text(re.sub(r"setxkbmap \S+", f"setxkbmap {lay}", txt))
+                return self._send(200, {"ok": True})
+            if path == "/api/timezone":
+                tz = body.get("tz")
+                if tz not in TIMEZONES:
+                    return self._send(400, {"error": "Zona no válida"})
+                r = subprocess.run(["sudo", "-n", "timedatectl", "set-timezone", tz], capture_output=True, text=True)
+                if r.returncode != 0:
+                    return self._send(400, {"error": "No se pudo cambiar (hace falta sudo): " + r.stderr.strip()})
+                return self._send(200, {"ok": True})
+            if path == "/api/tool":
+                cmd = TERMINAL_TOOLS.get(body.get("tool"))
+                if not cmd:
+                    return self._send(400, {"error": "Herramienta no válida"})
+                subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self._send(200, {"ok": True})
+            if path == "/api/privacy":
+                what = body.get("what")
+                if what == "keys":
+                    _write_private(KEYS_FILE, {})
+                elif what == "log":
+                    if LOG_FILE.exists():
+                        LOG_FILE.write_text("")
+                else:
+                    return self._send(400, {"error": "Opción no válida"})
+                return self._send(200, {"ok": True})
             if path == "/api/launch":
                 cmd = APPS.get(body.get("app"))
                 if not cmd:
