@@ -2,6 +2,11 @@
 live-boot
 live-config
 live-config-systemd
+user-setup
+libpam-systemd
+dbus
+dbus-user-session
+polkitd
 systemd-sysv
 sudo
 locales
@@ -15,6 +20,8 @@ network-manager
 xserver-xorg
 xinit
 x11-xserver-utils
+x11-xkb-utils
+xserver-xorg-legacy
 openbox
 fonts-inter
 fonts-dejavu
