@@ -1,0 +1,50 @@
+name: Construir ISO
+
+on:
+  workflow_dispatch:        # botón "Run workflow" en la pestaña Actions
+  push:
+    tags: ["v*"]            # al crear una etiqueta v0.1, v0.2… publica una Release
+
+permissions:
+  contents: write
+
+jobs:
+  iso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Liberar espacio en disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Construir la ISO dentro de Debian 13
+        run: |
+          chmod +x build.sh src/bin/* live/hooks/live/*
+          sudo docker run --rm --privileged \
+            -v "$PWD":/src -w /src debian:trixie \
+            bash -c "apt-get update && apt-get install -y live-build && ./build.sh"
+          sudo chown -R "$(id -u):$(id -g)" dist
+          ls -lh dist
+
+      - name: Guardar la ISO para descargar (pestaña Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: timonel-os-iso
+          path: |
+            dist/*.iso
+            dist/*.sha256
+          compression-level: 0
+          retention-days: 14
+
+      - name: Publicar en Releases (solo con etiqueta v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.iso
+            dist/*.sha256

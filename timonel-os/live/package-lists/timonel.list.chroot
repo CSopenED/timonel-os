@@ -1,0 +1,57 @@
+# --- Base live ---
+live-boot
+live-config
+live-config-systemd
+user-setup
+libpam-systemd
+dbus
+dbus-user-session
+polkitd
+systemd-sysv
+sudo
+locales
+keyboard-configuration
+console-setup
+ca-certificates
+curl
+network-manager
+
+# --- Entorno gráfico ligero ---
+xserver-xorg
+xinit
+x11-xserver-utils
+x11-xkb-utils
+xserver-xorg-legacy
+openbox
+fonts-inter
+fonts-dejavu
+spice-vdagent
+
+# --- Instalador al disco (Calamares) ---
+calamares
+calamares-settings-debian
+grub-pc-bin
+grub-efi-amd64-bin
+grub2-common
+efibootmgr
+dosfstools
+rsync
+squashfs-tools
+
+# --- Escritorio IA ---
+python3
+chromium
+chromium-l10n
+
+# --- Aplicaciones ---
+firefox-esr
+firefox-esr-l10n-es-es
+libreoffice-writer
+libreoffice-calc
+libreoffice-gtk3
+libreoffice-l10n-es
+pcmanfm
+lxterminal
+mousepad
+ristretto
+mupdf

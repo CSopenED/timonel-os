@@ -1,0 +1,61 @@
+#!/bin/sh
+set -e
+
+# --- Archivos de inicio del usuario (se crean aquí porque los archivos
+#     ocultos se pierden al subir el proyecto desde la web de GitHub) ---
+mkdir -p /etc/skel/.config/openbox
+
+cat > /etc/skel/.bash_profile <<'EOT'
+[ -f ~/.bashrc ] && . ~/.bashrc
+# Arranca el entorno gráfico al iniciar sesión en tty1
+if [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
+  exec startx -- -nolisten tcp >/dev/null 2>&1
+fi
+EOT
+
+cat > /etc/skel/.xinitrc <<'EOT'
+#!/bin/sh
+exec openbox-session
+EOT
+
+cat > /etc/skel/.config/openbox/autostart <<'EOT'
+# Timonel OS
+setxkbmap es &
+xsetroot -solid "#0F1115" &
+xset s off -dpms &
+timonel-session &
+EOT
+
+# --- Regla de Openbox: el escritorio IA va sin bordes, maximizado y por
+#     debajo de las demás ventanas (Firefox, LibreOffice… se abren encima) ---
+RC=/etc/xdg/openbox/rc.xml
+if [ -f "$RC" ] && ! grep -q TimonelDesktop "$RC"; then
+  sed -i 's#</applications>#  <application class="TimonelDesktop">\n    <decor>no</decor>\n    <maximized>yes</maximized>\n    <layer>below</layer>\n    <skip_taskbar>yes</skip_taskbar>\n    <focus>yes</focus>\n  </application>\n</applications>#' "$RC"
+fi
+
+chmod 755 /usr/local/bin/timonel-session /usr/local/bin/timonel-instalar-ollama
+chmod 755 /opt/timonel/timonel-desktop/server.py
+echo "timonel" > /etc/hostname
+
+# --- Instalador (Calamares): marca Timonel OS ---
+for BASE in /etc/calamares /usr/share/calamares; do
+  if [ -d "$BASE/branding/debian" ] && [ ! -d "$BASE/branding/timonel" ]; then
+    cp -r "$BASE/branding/debian" "$BASE/branding/timonel"
+    DESC="$BASE/branding/timonel/branding.desc"
+    if [ -f "$DESC" ]; then
+      sed -i \
+        -e 's/^componentName:.*/componentName:  timonel/' \
+        -e 's/^\( *productName: *\).*/\1Timonel OS/' \
+        -e 's/^\( *shortProductName: *\).*/\1Timonel/' \
+        -e 's/^\( *versionedName: *\).*/\1Timonel OS 0.3/' \
+        -e 's/^\( *shortVersionedName: *\).*/\1Timonel 0.3/' \
+        -e 's/^\( *bootloaderEntryName: *\).*/\1Timonel/' \
+        -e 's/^\( *productUrl: *\).*/\1https:\/\/github.com\/csopened\/timonel-os/' \
+        -e 's/^\( *supportUrl: *\).*/\1https:\/\/github.com\/csopened\/timonel-os\/issues/' \
+        -e 's/^\( *knownIssuesUrl: *\).*/\1https:\/\/github.com\/csopened\/timonel-os\/issues/' \
+        -e 's/^\( *releaseNotesUrl: *\).*/\1https:\/\/github.com\/csopened\/timonel-os/' \
+        "$DESC"
+    fi
+  fi
+done
+[ -f /etc/calamares/settings.conf ] && sed -i 's/^branding:.*/branding: timonel/' /etc/calamares/settings.conf || true

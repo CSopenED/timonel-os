@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="timonel-token" content="__TIMONEL_TOKEN__">
+<title>Timonel OS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="menubar">
+  <div class="menubar-left">
+    <span class="brand">Timonel</span>
+    <span class="muted" id="model-label">Sin proveedor</span>
+  </div>
+  <div class="menubar-right">
+    <span id="net-status" class="pill">Comprobando red…</span>
+    <button id="theme-toggle" class="pill-btn" type="button" aria-pressed="true">Modo claro</button>
+    <span id="clock"></span>
+  </div>
+</header>
+
+<div class="desktop">
+  <aside class="col-left">
+    <div id="live-banner" class="card live-banner" hidden>
+      <strong>Modo live</strong>
+      <p class="hint">Lo que hagas se borra al apagar y los modelos ocupan RAM.</p>
+      <button type="button" class="primary" data-tool="installer">Instalar en el disco</button>
+    </div>
+    <h2>Tus IAs</h2>
+    <div id="provider-grid" class="provider-grid" role="list"></div>
+
+    <form id="connect-card" class="card" hidden>
+      <div class="card-head">
+        <strong id="connect-title">Conectar</strong>
+        <button type="button" id="connect-close" class="icon-btn" aria-label="Cerrar">×</button>
+      </div>
+      <div id="key-block">
+        <label for="key-input">Pega tu API key</label>
+        <input id="key-input" type="password" autocomplete="off" placeholder="sk-…">
+      </div>
+      <label for="model-input">Modelo</label>
+      <input id="model-input" type="text" autocomplete="off">
+      <div class="row">
+        <button type="submit" class="primary">Guardar y conectar</button>
+        <button type="button" id="disconnect-btn" class="ghost">Desconectar</button>
+      </div>
+      <p class="hint" id="connect-hint">La clave se guarda solo en este equipo, con permisos privados.</p>
+    </form>
+
+    <section class="card" id="perm-card">
+      <h3>Permisos de la IA</h3>
+      <label for="perm-select">Qué puede hacer en este equipo</label>
+      <select id="perm-select">
+        <option value="0">Solo chat</option>
+        <option value="1">Lectura (mirar archivos y sistema)</option>
+        <option value="2">Actuar con permiso (pregunta cada vez)</option>
+        <option value="3">Control total (administrador)</option>
+      </select>
+      <p class="hint" id="perm-hint"></p>
+      <button type="button" class="ghost" id="log-btn">Ver registro de acciones</button>
+    </section>
+
+    <section class="card">
+      <h3>Sistema</h3>
+      <div class="meter-label"><span>CPU</span><span id="cpu-val">–</span></div>
+      <div class="meter"><div id="cpu-bar"></div></div>
+      <div class="meter-label"><span>RAM</span><span id="ram-val">–</span></div>
+      <div class="meter"><div id="ram-bar"></div></div>
+    </section>
+
+    <section class="card">
+      <h3>Modelos locales (Ollama)</h3>
+      <ul id="ollama-list" class="plain-list"><li class="muted">Comprobando…</li></ul>
+    </section>
+  </aside>
+
+  <main class="chat-window">
+    <div class="window-bar">
+      <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      <label for="provider-select" class="sr-only">Proveedor</label>
+      <select id="provider-select"></select>
+      <div class="segmented" role="group" aria-label="Modo de conexión">
+        <button type="button" id="mode-online" class="active" aria-pressed="true">Online</button>
+        <button type="button" id="mode-offline" aria-pressed="false">Offline</button>
+      </div>
+    </div>
+    <div id="messages" class="messages" aria-live="polite">
+      <div class="empty">
+        <h1>Hola. ¿Qué hacemos hoy?</h1>
+        <p>Conecta una IA a la izquierda con tu API key, o usa un modelo local sin conexión.</p>
+      </div>
+    </div>
+    <form id="chat-form" class="composer">
+      <label for="prompt" class="sr-only">Escribe a la IA</label>
+      <textarea id="prompt" rows="1" placeholder="Escribe aquí… (Enter envía, Mayús+Enter nueva línea)"></textarea>
+      <button type="submit" class="primary" id="send-btn">Enviar</button>
+    </form>
+  </main>
+
+  <aside class="col-right">
+    <h2>Atajos</h2>
+    <button class="tile" data-template="Traduce al inglés este texto:&#10;&#10;">Traducir</button>
+    <button class="tile" data-template="Resume en 5 puntos claros este texto:&#10;&#10;">Resumir</button>
+    <button class="tile" data-template="Escríbeme un correo formal y breve sobre: ">Escribir correo</button>
+    <button class="tile" data-template="Explícame paso a paso qué hace este código:&#10;&#10;">Explicar código</button>
+    <button class="tile" data-template="Dame el comando de Linux (Debian) para: ">Comando Linux</button>
+    <button class="tile" id="new-chat" type="button">Nuevo chat</button>
+  </aside>
+</div>
+
+<nav class="dock" aria-label="Dock">
+  <button data-app="assistant" class="active">Asistente</button>
+  <button data-app="files">Archivos</button>
+  <button data-app="browser">Navegador</button>
+  <button data-app="office">Office</button>
+  <button data-app="terminal">Terminal</button>
+  <button data-app="settings">Ajustes</button>
+  <button data-app="poweroff" class="danger">Apagar</button>
+</nav>
+
+
+<div id="settings" class="settings" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
+  <div class="settings-window">
+    <div class="window-bar">
+      <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      <strong id="settings-title">Ajustes</strong>
+      <button type="button" class="icon-btn" id="settings-close" aria-label="Cerrar ajustes">×</button>
+    </div>
+    <div class="settings-body">
+      <nav class="settings-nav" aria-label="Secciones de ajustes">
+        <button type="button" data-sec="apariencia" class="active">Apariencia</button>
+        <button type="button" data-sec="ia">Inteligencia artificial</button>
+        <button type="button" data-sec="pantalla">Pantalla</button>
+        <button type="button" data-sec="teclado">Teclado</button>
+        <button type="button" data-sec="red">Red</button>
+        <button type="button" data-sec="hora">Fecha y hora</button>
+        <button type="button" data-sec="privacidad">Privacidad</button>
+        <button type="button" data-sec="sistema">Sistema</button>
+        <button type="button" data-sec="acerca">Acerca de</button>
+      </nav>
+      <div class="settings-content">
+
+        <section data-sec="apariencia">
+          <h2 class="sec-title">Apariencia</h2>
+          <div class="setting"><div><strong>Tema</strong><p class="hint">Claro u oscuro para todo el escritorio.</p></div>
+            <div class="segmented" role="group" aria-label="Tema">
+              <button type="button" data-theme-set="light">Claro</button>
+              <button type="button" data-theme-set="dark">Oscuro</button>
+            </div></div>
+          <div class="setting"><div><strong>Color de acento</strong><p class="hint">Botones, barras y selección.</p></div>
+            <div class="swatches" id="swatches"></div></div>
+          <div class="setting"><div><strong>Tamaño del texto</strong></div>
+            <label for="font-size" class="sr-only">Tamaño del texto</label>
+            <select id="font-size"><option value="14">Pequeño</option><option value="15">Normal</option><option value="17">Grande</option><option value="19">Muy grande</option></select></div>
+        </section>
+
+        <section data-sec="ia" hidden>
+          <h2 class="sec-title">Inteligencia artificial</h2>
+          <div class="setting"><div><strong>Proveedores</strong><p class="hint">Pulsa uno para poner o cambiar su API key y su modelo.</p></div></div>
+          <div id="set-providers" class="set-list"></div>
+          <div class="setting"><div><strong>Permisos de la IA</strong><p class="hint" id="perm-hint2"></p></div>
+            <label for="perm-select2" class="sr-only">Nivel de permiso</label>
+            <select id="perm-select2">
+              <option value="0">Solo chat</option>
+              <option value="1">Lectura</option>
+              <option value="2">Actuar con permiso</option>
+              <option value="3">Control total</option>
+            </select></div>
+          <div class="setting"><div><strong>Registro de acciones</strong><p class="hint">Todo lo que la IA ha hecho en el equipo.</p></div>
+            <button type="button" class="ghost" data-open-log>Ver registro</button></div>
+          <div class="setting"><div><strong>Modelos sin conexión</strong><p class="hint">Instala Ollama para usar IA sin internet.</p></div>
+            <button type="button" class="ghost" data-tool="ollama">Instalar Ollama</button></div>
+        </section>
+
+        <section data-sec="pantalla" hidden>
+          <h2 class="sec-title">Pantalla</h2>
+          <div id="display-list"></div>
+        </section>
+
+        <section data-sec="teclado" hidden>
+          <h2 class="sec-title">Teclado</h2>
+          <div class="setting"><div><strong>Distribución</strong><p class="hint">Se aplica al momento y se guarda para el próximo arranque.</p></div>
+            <label for="kb-select" class="sr-only">Distribución de teclado</label>
+            <select id="kb-select"></select></div>
+          <label for="kb-test">Prueba aquí el teclado</label>
+          <input id="kb-test" class="wide-input" placeholder="ñ ç ¿ ¡ @ €">
+        </section>
+
+        <section data-sec="red" hidden>
+          <h2 class="sec-title">Red</h2>
+          <div id="net-info" class="set-list"></div>
+          <div class="setting"><div><strong>Wi-Fi y conexiones</strong><p class="hint">Abre el configurador de red (elige red Wi-Fi, IP fija, etc.).</p></div>
+            <button type="button" class="ghost" data-tool="network">Configurar red</button></div>
+        </section>
+
+        <section data-sec="hora" hidden>
+          <h2 class="sec-title">Fecha y hora</h2>
+          <div class="setting"><div><strong>Zona horaria</strong><p class="hint" id="tz-current"></p></div>
+            <label for="tz-select" class="sr-only">Zona horaria</label>
+            <select id="tz-select"></select></div>
+        </section>
+
+        <section data-sec="privacidad" hidden>
+          <h2 class="sec-title">Privacidad</h2>
+          <div class="setting"><div><strong>Borrar todas las API keys</strong><p class="hint">Desconecta todos los proveedores de este equipo.</p></div>
+            <button type="button" class="ghost danger-btn" data-privacy="keys">Borrar claves</button></div>
+          <div class="setting"><div><strong>Borrar registro de acciones</strong></div>
+            <button type="button" class="ghost danger-btn" data-privacy="log">Borrar registro</button></div>
+          <div class="setting"><div><strong>Borrar la conversación actual</strong><p class="hint">Los chats no se guardan en disco.</p></div>
+            <button type="button" class="ghost" id="clear-chat">Borrar chat</button></div>
+        </section>
+
+        <section data-sec="sistema" hidden>
+          <h2 class="sec-title">Sistema</h2>
+          <div id="sys-info" class="set-list"></div>
+          <div class="setting" id="install-row" hidden><div><strong>Instalar Timonel en el disco</strong><p class="hint">Ahora estás en modo live: todo vive en la RAM y se borra al apagar. Instálalo para guardar tus archivos, claves y modelos.</p></div>
+            <button type="button" class="primary" data-tool="installer">Instalar</button></div>
+          <div class="setting"><div><strong>Actualizar el sistema</strong><p class="hint">Descarga las últimas actualizaciones de Debian.</p></div>
+            <button type="button" class="ghost" data-tool="update">Actualizar</button></div>
+          <div class="setting"><div><strong>Energía</strong></div>
+            <div class="row"><button type="button" class="ghost" data-power="reboot">Reiniciar</button>
+            <button type="button" class="ghost danger-btn" data-power="poweroff">Apagar</button></div></div>
+        </section>
+
+        <section data-sec="acerca" hidden>
+          <h2 class="sec-title">Acerca de Timonel OS</h2>
+          <p>Distribución Linux basada en Debian con un escritorio pensado para trabajar con IA: online con tus propias API keys u offline con modelos locales.</p>
+          <div id="about-info" class="set-list"></div>
+          <p class="hint">Código bajo licencia MIT · github.com/csopened/timonel-os · No afiliado a Debian.</p>
+        </section>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<dialog id="welcome-dialog" class="dialog welcome">
+  <h2 class="dialog-title">Bienvenido a Timonel OS</h2>
+  <p>Puedes probar Timonel sin tocar tu disco, o instalarlo para que todo se guarde.</p>
+  <div class="welcome-options">
+    <button type="button" class="welcome-opt" id="welcome-try">
+      <strong>Probar Timonel</strong>
+      <span>Modo live: funciona desde la memoria y se borra al apagar.</span>
+    </button>
+    <button type="button" class="welcome-opt primary-opt" id="welcome-install">
+      <strong>Instalar Timonel</strong>
+      <span>Lo instala en el disco: guarda tus archivos, claves y modelos de IA.</span>
+    </button>
+  </div>
+</dialog>
+
+<dialog id="log-dialog" class="dialog">
+  <div class="card-head"><strong>Registro de acciones de la IA</strong>
+    <button type="button" class="icon-btn" id="log-close" aria-label="Cerrar">×</button></div>
+  <div id="log-list" class="log-list"></div>
+</dialog>
+
+<dialog id="full-dialog" class="dialog">
+  <h2 class="dialog-title">¿Empezar con control total?</h2>
+  <p>La IA podrá ejecutar comandos, instalar programas y cambiar la configuración <strong>sin preguntarte en cada paso</strong>, hasta que apagues el equipo o bajes el nivel.</p>
+  <p class="muted">Aun así, te preguntará siempre antes de algo catastrófico (borrar el sistema, formatear discos, apagar…). Todo queda en el registro.</p>
+  <div class="row">
+    <button type="button" class="primary" id="full-yes">Sí, control total</button>
+    <button type="button" class="ghost" id="full-no">No, que pregunte cada vez</button>
+  </div>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

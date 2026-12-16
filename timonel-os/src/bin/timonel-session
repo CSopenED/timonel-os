@@ -1,0 +1,22 @@
+#!/bin/sh
+# Timonel OS: arranca el servidor local y abre el escritorio IA a pantalla completa.
+PORT="${TIMONEL_PORT:-8765}"
+LOG="${XDG_RUNTIME_DIR:-/tmp}/timonel-desktop.log"
+
+python3 /opt/timonel/timonel-desktop/server.py >"$LOG" 2>&1 &
+
+# Espera a que el servidor responda (máx. 10 s)
+i=0
+while [ $i -lt 50 ]; do
+  python3 -c "import socket,sys; s=socket.socket(); s.settimeout(0.2); sys.exit(s.connect_ex(('127.0.0.1',$PORT)))" && break
+  sleep 0.2; i=$((i+1))
+done
+
+# Si el usuario cierra el escritorio, se vuelve a abrir.
+while true; do
+  chromium --app="http://127.0.0.1:$PORT/" --class=TimonelDesktop \
+    --user-data-dir="$HOME/.config/timonel/chromium" \
+    --no-first-run --no-default-browser-check --disable-translate \
+    --start-maximized --password-store=basic --disable-gpu >/dev/null 2>&1
+  sleep 1
+done

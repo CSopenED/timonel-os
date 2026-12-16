@@ -1,0 +1,5 @@
+#!/bin/sh
+# Solo se usa si construyes con WITH_OLLAMA=1. Hace la ISO bastante más grande.
+set -e
+curl -fsSL https://ollama.com/install.sh | sh || echo "Aviso: no se pudo instalar Ollama"
+systemctl enable ollama 2>/dev/null || true
